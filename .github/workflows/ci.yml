@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 테스트 · 이미지 빌드
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Test and build
+        run: ./gradlew test bootJar --no-daemon
+      - name: Build Docker image
+        run: docker build --tag running-session-service:ci .

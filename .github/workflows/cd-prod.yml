@@ -1,0 +1,102 @@
+name: CD - Production
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# 진행 중인 운영 배포를 중간에 끊지 않는다
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  # 테스트 -> 이미지 하나를 ECR(운영)과 GHCR(메인 저장소의 E2E가 받는다)에 올린다
+  image:
+    name: 테스트 · 이미지 올리기
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC로 AWS 역할을 받는다
+      packages: write # GHCR에 올린다
+    steps:
+      - uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Test and build
+        run: ./gradlew test bootJar --no-daemon
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: running-session-image
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/runiverse/running-session:sha-${{ github.sha }}
+            ghcr.io/swm-teambruteforce/running-session-service:latest
+            ghcr.io/swm-teambruteforce/running-session-service:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # 이미지 주소만 바꾼다. infra/eks의 매니페스트 · Secret을 바꾼 때는 손으로 적용한다(README.md)
+  deploy:
+    name: EKS 배포
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: running-session-deploy
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Connect to EKS
+        run: aws eks update-kubeconfig --name runiverse
+      - name: Update image
+        id: update
+        env:
+          IMAGE_URI: ${{ steps.ecr.outputs.registry }}/runiverse/running-session:sha-${{ github.sha }}
+        run: kubectl -n runiverse set image deployment/running-session app="${IMAGE_URI}"
+      - name: Wait for rollout
+        run: kubectl -n runiverse rollout status deployment/running-session --timeout 10m
+      # 새 파드가 준비되지 못하면 옛 파드가 계속 요청을 받는다 — 만들다 만 새 파드를 걷는다
+      - name: Roll back
+        if: (failure() || cancelled()) && steps.update.outcome == 'success'
+        run: |
+          kubectl -n runiverse get pods
+          kubectl -n runiverse rollout undo deployment/running-session
+          kubectl -n runiverse rollout status deployment/running-session --timeout 5m
