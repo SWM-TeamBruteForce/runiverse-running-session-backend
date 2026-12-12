@@ -17,12 +17,14 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 세션 엔진의 끝내기 계산이 골든 기대값과 같은지 본다 — 기대값은 메인의 같은 테스트가 옛 엔진으로 만든다.
-// 둘 다 통과하면 두 엔진이 같다(migration 「병행 유지」 3). 여기서 깨지면 기대값을 고치지 말고 두 엔진을 맞추거나
-// 의도한 차이를 decisions에 남긴 뒤 메인에서 다시 만든다
+// 세션 엔진의 끝내기 계산이 골든 기대값과 같은지 본다 — 기대값은 옛 엔진이 만든 값에서 시작했다(D-132).
+// 옛 엔진을 지운 뒤로는 이 테스트로만 만든다(D-140): GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun
+// 여기서 깨지면 기대값부터 고치지 않는다 — 계산을 일부러 바꾼 때만 차이를 decisions에 남긴 뒤 다시 만들고,
+// 메인 저장소 contracts/golden-tracks/ 복사본도 같은 내용으로 고친다
 @DisplayName("골든 트랙 동등성 — 세션 엔진")
 public class GoldenTrackEquivalenceTest {
 
+    private static final boolean UPDATE = "true".equals(System.getenv("GOLDEN_UPDATE"));
     private static final TrackFilterProperties FILTER = GoldenTracks.trackFilterProperties();
     private static final RunningFinishProperties FINISH = GoldenTracks.runningFinishProperties();
 
@@ -41,8 +43,12 @@ public class GoldenTrackEquivalenceTest {
                 filtered, scenario.targetDistanceMeters(), scenario.weightKg(), FINISH);
         String actual = GoldenTracks.toJson(filtered, analysis, scenario.weightKg());
 
+        if (UPDATE) {
+            GoldenTracks.writeExpected(name, actual);
+            return;
+        }
         String expected = GoldenTracks.expected(name).orElseThrow(() -> new AssertionError(
-                "골든 기대값 없음 — 메인에서 GOLDEN_UPDATE=true로 만든다: " + name));
+                "골든 기대값 없음 — GOLDEN_UPDATE=true로 만든다: " + name));
         assertThat(actual).isEqualTo(expected);
     }
 }
