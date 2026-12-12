@@ -19,6 +19,8 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -28,10 +30,13 @@ import java.util.Optional;
 import java.util.Properties;
 
 // 골든 트랙 픽스처 — 저장소 루트 contracts/golden-tracks/의 입력과 기대값을 읽는다.
-// 메인 테스트에도 같은 도우미가 있다. 기대값은 옛 엔진(메인)으로만 만든다 — 여기서는 읽기만 한다
+// 기대값은 이 저장소가 GOLDEN_UPDATE로 만든다 — 옛 엔진(메인)이 만들던 것을 M8 뒤로 넘겨받았다(D-140).
+// 메인 contracts/golden-tracks/는 복사본이다 — 다시 만들면 거기도 같은 내용으로 넣는다
 public final class GoldenTracks {
 
     private static final String ROOT = "golden-tracks/";
+    // 기대값을 다시 쓸 저장소 경로 — Gradle 테스트의 작업 디렉터리(저장소 루트) 기준
+    private static final Path SOURCE_ROOT = Path.of("contracts", "golden-tracks");
     // 운영 서버의 벽시계 시간대 — 좌표 시각(epoch 초)을 LocalDateTime으로 바꿀 때 쓴다
     private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
     private static final JsonMapper MAPPER = JsonMapper.builder()
@@ -56,7 +61,7 @@ public final class GoldenTracks {
                 points(root.required("track")));
     }
 
-    // 기대값이 아직 없으면 빈 값 — 메인이 GOLDEN_UPDATE로 처음 만든다(세션은 만들지 않는다)
+    // 기대값이 아직 없으면 빈 값 — GOLDEN_UPDATE로 처음 만든다
     public static Optional<String> expected(String name) {
         String path = ROOT + name + "/expected.json";
         if (GoldenTracks.class.getClassLoader().getResource(path) == null) {
@@ -65,6 +70,13 @@ public final class GoldenTracks {
         return Optional.of(read(path));
     }
 
+    public static void writeExpected(String name, String json) {
+        try {
+            Files.writeString(SOURCE_ROOT.resolve(name).resolve("expected.json"), json, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     // 배포 설정 그대로 — 이 앱의 application.properties를 운영과 같은 바인딩으로 읽는다.
     // 두 앱의 엔진 설정값이 갈라져도 골든 비교가 깨진다

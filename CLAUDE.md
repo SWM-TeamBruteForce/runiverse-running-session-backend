@@ -22,7 +22,7 @@ Runiverse 러닝 세션 서버 — 방이 확정된 뒤의 러닝(WebSocket · �
 
 ## 주의사항
 
-- `contracts/`는 메인 저장소와 같은 복사본이다 — 한쪽을 고치면 다른 쪽도 같은 내용으로 고친다. `contracts/golden-tracks/`의 기대값은 메인에서만 만든다.
+- `contracts/`는 메인 저장소와 같은 복사본이다 — 한쪽을 고치면 다른 쪽도 같은 내용으로 고친다. `contracts/golden-tracks/`의 기대값은 이 저장소가 `GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun`으로 만든다(옛 엔진을 지운 뒤, D-140) — 계산을 일부러 바꿀 때만 쓰고, 만든 값은 메인 복사본에도 넣는다.
 - `application/running/common/`의 끝내기 계산 클래스는 메인의 옛 엔진과 같은 코드다. 옛 엔진을 지우기 전까지 고치면 메인도 고친다.
 - 메인 DB의 테이블을 읽지 않는다. 서비스 사이는 Kafka로만 주고받는다.
 - 다중 인스턴스 전제다 — 인스턴스 메모리나 세션 Redis 상태를 바꾸면 메인 저장소에서 `E2E_MULTI_INSTANCE=true` E2E를 돌린다.
