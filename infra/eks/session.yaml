@@ -73,8 +73,8 @@ spec:
           env:
             - { name: REDIS_HOST, value: session-redis }
             - { name: REDIS_PORT, value: "6379" }
-            # 엔진 스위치를 SESSION으로 켜기 전에 "true"로 바꾼다
-            - { name: KAFKA_CONSUMER_ENABLED, value: "false" }
+            # 방 확정 · 사용자 변경 · 탈퇴 요청을 받는다 — 끄면 메인이 확정한 방을 세션이 모른다
+            - { name: KAFKA_CONSUMER_ENABLED, value: "true" }
           volumeMounts:
             - { name: kafka-ca, mountPath: /app/config, readOnly: true }
           resources:
